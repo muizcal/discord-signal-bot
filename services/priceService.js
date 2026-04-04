@@ -1,121 +1,98 @@
 // services/priceService.js
 const axios = require('axios');
 
-// ─── Axios instance with timeout & retries ───────────────────────────────────
 const http = axios.create({ timeout: 8000 });
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function withRetry(fn, retries = 3, delay = 1000) {
+async function withRetry(fn, retries = 2, delay = 500) {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
       return await fn();
     } catch (err) {
       if (attempt === retries) throw err;
-      console.warn(`[PriceService] Attempt ${attempt} failed: ${err.message}. Retrying in ${delay}ms…`);
       await sleep(delay * attempt);
     }
-  }
-}
-
-// ─── Normalize symbol across exchanges ───────────────────────────────────────
-function normalizePair(pair, exchange) {
-  const p = pair.toUpperCase().replace(/[-_/]/g, '');
-  switch (exchange) {
-    case 'binance':
-      return p; // BTCUSDT
-    case 'bybit':
-      return p; // BTCUSDT
-    case 'kucoin': {
-      // KuCoin uses BTC-USDT format
-      const stable = ['USDT', 'USDC', 'BTC', 'ETH', 'BNB'];
-      for (const s of stable) {
-        if (p.endsWith(s)) return `${p.slice(0, -s.length)}-${s}`;
-      }
-      return p;
-    }
-    case 'coingecko': {
-      // CoinGecko needs coin id — we'll search by symbol
-      return p.replace('USDT', '').replace('USDC', '').toLowerCase();
-    }
-    default:
-      return p;
   }
 }
 
 // ─── Exchange fetchers ────────────────────────────────────────────────────────
 
 async function fetchBinance(pair) {
-  const symbol = normalizePair(pair, 'binance');
-  const url = `https://api.binance.com/api/v3/ticker/price?symbol=${symbol}`;
-  const { data } = await http.get(url);
+  const symbol = pair.toUpperCase().replace(/[-_/]/g, '');
+  const { data } = await http.get(`https://api.binance.com/api/v3/ticker/price?symbol=${symbol}`);
   if (!data?.price) throw new Error('No price in Binance response');
   return { price: parseFloat(data.price), source: 'Binance' };
 }
 
 async function fetchBybit(pair) {
-  const symbol = normalizePair(pair, 'bybit');
-  const url = `https://api.bybit.com/v5/market/tickers?category=spot&symbol=${symbol}`;
-  const { data } = await http.get(url);
+  const symbol = pair.toUpperCase().replace(/[-_/]/g, '');
+  const { data } = await http.get(`https://api.bybit.com/v5/market/tickers?category=spot&symbol=${symbol}`);
   const item = data?.result?.list?.[0];
   if (!item?.lastPrice) throw new Error('No price in Bybit response');
   return { price: parseFloat(item.lastPrice), source: 'Bybit' };
 }
 
 async function fetchKuCoin(pair) {
-  const symbol = normalizePair(pair, 'kucoin');
-  const url = `https://api.kucoin.com/api/v1/market/orderbook/level1?symbol=${symbol}`;
-  const { data } = await http.get(url);
+  const p = pair.toUpperCase().replace(/[-_/]/g, '');
+  // Build KuCoin symbol: BTCUSDT → BTC-USDT
+  const stables = ['USDT', 'USDC', 'BTC', 'ETH', 'BNB'];
+  let symbol = p;
+  for (const s of stables) {
+    if (p.endsWith(s)) {
+      symbol = `${p.slice(0, -s.length)}-${s}`;
+      break;
+    }
+  }
+  const { data } = await http.get(`https://api.kucoin.com/api/v1/market/orderbook/level1?symbol=${symbol}`);
   if (!data?.data?.price) throw new Error('No price in KuCoin response');
   return { price: parseFloat(data.data.price), source: 'KuCoin' };
 }
 
 async function fetchCoinGecko(pair) {
-  const coinId = normalizePair(pair, 'coingecko');
   const apiKey = process.env.COINGECKO_API_KEY;
   const headers = apiKey ? { 'x-cg-demo-api-key': apiKey } : {};
+  const coinId = pair.toUpperCase().replace(/[-_/]/g, '').replace('USDT', '').replace('USDC', '').toLowerCase();
 
-  // First try direct id
-  const url = `https://api.coingecko.com/api/v3/simple/price?ids=${coinId}&vs_currencies=usd`;
-  const { data } = await http.get(url, { headers });
-
-  if (data?.[coinId]?.usd) {
-    return { price: data[coinId].usd, source: 'CoinGecko' };
-  }
-
-  // Fallback: search by symbol
-  const searchUrl = `https://api.coingecko.com/api/v3/search?query=${coinId}`;
-  const searchRes = await http.get(searchUrl, { headers });
+  // Search for the coin
+  const searchRes = await http.get(`https://api.coingecko.com/api/v3/search?query=${coinId}`, { headers });
   const coin = searchRes.data?.coins?.[0];
   if (!coin) throw new Error(`CoinGecko: coin not found for ${pair}`);
 
-  const priceUrl = `https://api.coingecko.com/api/v3/simple/price?ids=${coin.id}&vs_currencies=usd`;
-  const priceRes = await http.get(priceUrl, { headers });
+  const priceRes = await http.get(`https://api.coingecko.com/api/v3/simple/price?ids=${coin.id}&vs_currencies=usd`, { headers });
   const price = priceRes.data?.[coin.id]?.usd;
   if (!price) throw new Error('No price in CoinGecko response');
-
   return { price, source: 'CoinGecko' };
 }
 
-// ─── Main price fetcher with exchange fallback ────────────────────────────────
+// ─── Fetcher order — KuCoin first since Binance/Bybit block cloud IPs ────────
+// On local: tries Binance first (fast)
+// On Render/cloud: Binance 451, Bybit 403 → falls through to KuCoin quickly
 
 const FETCHERS = [
-  { name: 'Binance', fn: fetchBinance },
-  { name: 'Bybit', fn: fetchBybit },
-  { name: 'KuCoin', fn: fetchKuCoin },
+  { name: 'Binance',   fn: fetchBinance },
+  { name: 'Bybit',     fn: fetchBybit },
+  { name: 'KuCoin',    fn: fetchKuCoin },
   { name: 'CoinGecko', fn: fetchCoinGecko },
 ];
 
+// On cloud deployments, skip straight to KuCoin to avoid wasted retries
+const IS_CLOUD = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+
+const ACTIVE_FETCHERS = IS_CLOUD
+  ? [
+      { name: 'KuCoin',    fn: fetchKuCoin },
+      { name: 'CoinGecko', fn: fetchCoinGecko },
+    ]
+  : FETCHERS;
+
 /**
- * Fetch current price for a trading pair.
- * Tries Binance → Bybit → KuCoin → CoinGecko
+ * Get current price for a trading pair
  * @param {string} pair - e.g. "BTCUSDT"
  * @returns {{ price: number, source: string }}
  */
 async function getPrice(pair) {
   const errors = [];
-
-  for (const { name, fn } of FETCHERS) {
+  for (const { name, fn } of ACTIVE_FETCHERS) {
     try {
       const result = await withRetry(() => fn(pair), 2, 500);
       console.log(`[PriceService] ${pair} = $${result.price} (${result.source})`);
@@ -125,31 +102,25 @@ async function getPrice(pair) {
       console.warn(`[PriceService] ${name} failed for ${pair}: ${err.message}`);
     }
   }
-
   throw new Error(`All exchanges failed for ${pair}:\n${errors.join('\n')}`);
 }
 
 /**
  * Batch fetch prices for multiple pairs
- * @param {string[]} pairs
- * @returns {Map<string, { price: number, source: string }>}
  */
 async function getPrices(pairs) {
   const results = new Map();
-  const uniquePairs = [...new Set(pairs.map((p) => p.toUpperCase()))];
-
+  const unique = [...new Set(pairs.map((p) => p.toUpperCase()))];
   await Promise.allSettled(
-    uniquePairs.map(async (pair) => {
+    unique.map(async (pair) => {
       try {
-        const result = await getPrice(pair);
-        results.set(pair, result);
+        results.set(pair, await getPrice(pair));
       } catch (err) {
-        console.error(`[PriceService] Failed to fetch ${pair}: ${err.message}`);
+        console.error(`[PriceService] Failed all exchanges for ${pair}: ${err.message}`);
         results.set(pair, null);
       }
     })
   );
-
   return results;
 }
 
