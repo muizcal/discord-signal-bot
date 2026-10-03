@@ -1,10 +1,10 @@
-# 🤖 Discord Trading Signal Bot
+#  Discord Trading Signal Bot
 
 A production-ready Discord bot that posts, tracks, and auto-updates trading signals with real-time price monitoring across multiple exchanges.
 
 ---
 
-## ✨ Features
+##  Features
 
 - **`/signal`** — Post a trading signal with text + optional chart image
 - **Smart parser** — Extracts pair, entry, SL, TP1–TPn, leverage, direction from freeform text
@@ -17,7 +17,7 @@ A production-ready Discord bot that posts, tracks, and auto-updates trading sign
 
 ---
 
-## 📋 Prerequisites
+##  Prerequisites
 
 - Node.js 18+
 - MongoDB Atlas (free tier works)
@@ -25,7 +25,7 @@ A production-ready Discord bot that posts, tracks, and auto-updates trading sign
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### 1. Clone & Install
 
@@ -70,7 +70,7 @@ npm run dev
 
 ---
 
-## 📝 Signal Format
+## Signal Format
 
 The parser supports many formats. Examples:
 
@@ -108,7 +108,7 @@ TP: 500
 
 ---
 
-## 🤖 Commands
+## Commands
 
 | Command | Description |
 |---------|-------------|
@@ -125,16 +125,16 @@ TP: 500
 When a TP or SL is hit, the bot posts to the channel:
 
 ```
-🚀 TP1 HIT — BTCUSDT
-📈 LONG · 5x Leverage
+ TP1 HIT — BTCUSDT
+ LONG · 5x Leverage
 Target Price: $44,000
 % Move: +4.76%
 Leveraged P&L: +23.81%
 ```
 
 ```
-❌ STOP LOSS HIT — BTCUSDT
-📈 LONG · 5x Leverage
+ STOP LOSS HIT — BTCUSDT
+LONG · 5x Leverage
 SL Price: $40,000
 % Loss: -4.76%
 Leveraged Loss: -23.81%
@@ -142,7 +142,7 @@ Leveraged Loss: -23.81%
 
 ---
 
-## 🗄️ Project Structure
+## Project Structure
 
 ```
 discord-signal-bot/
@@ -170,7 +170,7 @@ discord-signal-bot/
 
 ---
 
-## ☁️ Deploy to Render
+##  Deploy to Render
 
 1. Push your code to GitHub
 2. Go to [render.com](https://render.com) → **New Worker**
@@ -186,7 +186,7 @@ discord-signal-bot/
 
 ---
 
-## 🔒 Bot Permissions
+##  Bot Permissions
 
 Required Discord permissions:
 - `Send Messages`
@@ -199,7 +199,7 @@ OAuth2 invite URL scopes: `bot`, `applications.commands`
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
 | Variable | Default | Description |
 |---|---|---|
@@ -209,7 +209,7 @@ OAuth2 invite URL scopes: `bot`, `applications.commands`
 
 ---
 
-## 🐞 Troubleshooting
+##  Troubleshooting
 
 **Commands not appearing:**
 - Run `node deploy-commands.js` again
